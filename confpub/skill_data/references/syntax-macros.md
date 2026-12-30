@@ -133,7 +133,7 @@ Links to other Confluence pages — use the page title as the URL:
 [Special title](<ADR-001: API & Settlement>)
 ```
 
-confpub auto-converts these to native Confluence page links (`ri:page` references). Link text can differ from page title. External URLs work normally.
+confpub auto-converts these to native Confluence page links (`ri:page` references). Link text can differ from page title. External URLs work normally. Append `#anchor` after the page title to link to a section, and escape a literal `#` in a page title as `%23`.
 
 ## Cloud Page Link Caveats
 

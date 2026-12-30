@@ -69,6 +69,7 @@ def _is_page_title_link(href: str) -> bool:
     stripped = href.strip()
     if _is_external_or_anchor_link(stripped):
         return False
+    stripped = stripped.partition("#")[0]
     if "/" in stripped or "\\" in stripped:
         return False
     if _PAGE_LINK_FILE_EXT_RE.search(stripped):
@@ -240,9 +241,10 @@ class ConfluenceRenderer:
             href = token.attrs.get("href", "") if isinstance(token.attrs, dict) else ""
         href = str(href)
         if _is_page_title_link(href):
-            title = unquote(href)
+            title, _, anchor = href.partition("#")
+            anchor_attr = f' ac:anchor="{escape(unquote(anchor))}"' if anchor else ""
             self._output.append(
-                f'<ac:link><ri:page ri:content-title="{escape(title)}" />'
+                f'<ac:link{anchor_attr}><ri:page ri:content-title="{escape(unquote(title))}" />'
                 "<ac:plain-text-link-body>"
             )
             self._link_stack.append(True)
