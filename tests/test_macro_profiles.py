@@ -5,6 +5,8 @@ from __future__ import annotations
 import json
 from unittest.mock import MagicMock
 
+import pytest
+
 from confpub.converter import convert_markdown
 from confpub.macro_profiles import (
     MacroProfile,
@@ -202,22 +204,32 @@ def _mock_adf_page(storage=ADF_DIAGRAM_STORAGE):
     return client
 
 
-def test_custom_adf_parameter_learn_publish_pull_republish(run_cli, monkeypatch, tmp_path):
+@pytest.mark.parametrize(
+    ("source_parameter", "diagram"),
+    [
+        ("diagram-code", "flowchart LR\nA --> B\n"),
+        ("plantuml-code", "@startuml\nAlice -> Bob: <hello> & café\n\n@enduml\n"),
+        ("plantuml-code", ""),
+    ],
+    ids=["generic", "plantuml", "empty-plantuml"],
+)
+def test_custom_adf_parameter_learn_publish_pull_republish(run_cli, monkeypatch, tmp_path, source_parameter, diagram):
     from bs4 import BeautifulSoup
 
     monkeypatch.setattr("confpub.config.CONFIG_DIR", tmp_path)
     monkeypatch.setenv("CONFPUB_URL", "https://example.atlassian.net")
-    monkeypatch.setattr("confpub.confluence.build_client", _mock_adf_page)
+    storage = ADF_DIAGRAM_STORAGE.replace("diagram-code", source_parameter)
+    monkeypatch.setattr("confpub.confluence.build_client", lambda: _mock_adf_page(storage))
 
     inspect = run_cli("macro", "inspect", "--from-page", "123")
     assert inspect.exit_code == 0, inspect.output
     candidate = json.loads(inspect.output)["result"]["candidates"][0]
-    assert "diagram-code" in candidate["source_parameter_candidates"]
+    assert source_parameter in candidate["source_parameter_candidates"]
     assert "guest-params" not in candidate["source_parameter_candidates"]
     assert "sample source" not in inspect.output
 
     args = ("macro", "learn", "--from-page", "123", "--alias", "diagram",
-            "--source-parameter", "diagram-code")
+            "--source-parameter", source_parameter)
     preview = run_cli(*args, "--dry-run")
     assert preview.exit_code == 0, preview.output
     assert not (tmp_path / "macros.json").exists()
@@ -226,10 +238,9 @@ def test_custom_adf_parameter_learn_publish_pull_republish(run_cli, monkeypatch,
     assert learned.exit_code == 0, learned.output
     assert "sample source" not in (tmp_path / "macros.json").read_text()
     profiles = load_macro_profiles("https://example.atlassian.net")
-    assert profiles["diagram"].source_parameter == "diagram-code"
+    assert profiles["diagram"].source_parameter == source_parameter
     assert profiles["diagram"].body_type == "adf-body"
 
-    diagram = "@startuml\nAlice -> Bob: <hello> & café\n\n@enduml\n"
     (tmp_path / "diagram.puml").write_text(diagram, encoding="utf-8")
     markdown = "{macro:diagram|source=diagram.puml}"
     prepared = prepare_macros(markdown, tmp_path, profiles)
@@ -241,7 +252,7 @@ def test_custom_adf_parameter_learn_publish_pull_republish(run_cli, monkeypatch,
 
     def source_value(storage):
         root = BeautifulSoup(storage, "html.parser")
-        return root.find("ac:adf-parameter", attrs={"key": "diagram-code"}).get_text()
+        return root.find("ac:adf-parameter", attrs={"key": source_parameter}).get_text()
 
     first = render(markdown)
     assert source_value(first) == diagram
@@ -280,7 +291,6 @@ def test_custom_source_parameter_rejects_invalid_selection(run_cli, monkeypatch,
 
 
 def test_custom_source_parameter_fails_if_source_disappears_or_is_overridden(monkeypatch, tmp_path):
-    import pytest
     from confpub.errors import ConfpubError
     from confpub.macro_profiles import learn_macro_profile
 
