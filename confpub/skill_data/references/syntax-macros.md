@@ -98,6 +98,8 @@ Embed another page's content (or excerpt) inline.
 
 `include` embeds the full page. `excerpt-include` embeds only the content inside that page's `::: excerpt` block.
 
+Native Confluence synced blocks are preserved on pull as `::: synced` containers containing a JSON-encoded storage fragment. Keep this fragment intact to retain its sync identity on publish.
+
 ## Recently Updated
 
 Show recently modified pages.

@@ -8,6 +8,7 @@ This module is pure: no network, no file I/O, no side effects.
 
 from __future__ import annotations
 
+import json
 import re
 from dataclasses import dataclass, field
 from typing import Any
@@ -82,6 +83,9 @@ class ConfluenceMarkdownConverter(MarkdownConverter):
         return text
 
     def convert_div(self, el: Tag, text: str, parent_tags: set | None = None) -> str:
+        if el.has_attr("data-confluence-sync-block"):
+            storage = json.dumps(str(el["data-confluence-sync-block"]), ensure_ascii=False)
+            return f"\n\n::: synced\n{storage}\n:::\n\n"
         macro_name = el.get("data-confluence-macro")
         if macro_name:
             return self._convert_macro(el, text, str(macro_name))
@@ -392,6 +396,11 @@ def _preprocess_storage_format(
 
     # 1. Transform Forge ADF extensions, preferring learned site profiles.
     for adf in soup.find_all("ac:adf-extension"):
+        if adf.find("ac:adf-node", attrs={"type": "bodied-sync-block"}, recursive=False):
+            div = soup.new_tag("div")
+            div["data-confluence-sync-block"] = str(adf)
+            adf.replace_with(div)
+            continue
         body_param = adf.find("ac:adf-parameter", attrs={"key": "__body-content"})
         extension_key_tag = adf.find("ac:adf-attribute", attrs={"key": "extension-key"})
         extension_key = extension_key_tag.get_text().strip() if extension_key_tag else ""
