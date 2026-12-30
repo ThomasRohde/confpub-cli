@@ -1,5 +1,18 @@
 # Containers: Panels, Expand, Admonitions, Excerpts
 
+## Authoring-only content
+
+```markdown
+::: local-only
+![Local preview](preview.png)
+:::
+```
+
+Excluded content stays local and is omitted from Confluence output and automatic
+attachment discovery. Explicit manifest assets are unaffected. Close the block
+explicitly and create a fresh plan after changing a local-only block.
+
+
 ## Panels
 
 Titled information boxes with a visible header bar. Use for decisions, summaries, key takeaways — anything that should draw the reader's eye.

@@ -16,6 +16,8 @@ from typing import Any
 
 from pydantic import BaseModel
 
+from confpub.converter import strip_local_only
+
 class AssetRef(BaseModel):
     """A reference to a local asset file."""
 
@@ -91,6 +93,7 @@ def discover_assets(
     Returns:
         List of unique AssetRef objects.
     """
+    md_text = strip_local_only(md_text)
     base = Path(base_dir)
     seen: set[str] = set()
     assets: list[AssetRef] = []

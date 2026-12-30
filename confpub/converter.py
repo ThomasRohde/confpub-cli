@@ -1017,6 +1017,32 @@ def _wrap_non_layout_content(html: str) -> str:
     return "".join(parts)
 
 
+def strip_local_only(md_text: str) -> str:
+    """Remove authoring-only containers before any publish processing."""
+    if ":::" not in md_text or "local-only" not in md_text:
+        return md_text
+
+    # Reuse the normal parser so code fences, HTML blocks and nested containers
+    # retain their existing Markdown semantics.
+    parser = _create_parser().use(container_plugin, name="local-only")
+    tokens = parser.parse(md_text)
+    lines = md_text.replace("\r\n", "\n").replace("\r", "\n").split("\n")
+    ranges = []
+    removed = False
+    for token in tokens:
+        if token.type == "container_local-only_open":
+            ranges.append(token.map)
+        elif token.type == "container_local-only_close":
+            start, end = ranges.pop()
+            if not token.markup:
+                from confpub.errors import ConfpubError, ERR_VALIDATION_MARKDOWN
+                raise ConfpubError(ERR_VALIDATION_MARKDOWN, f"Unclosed ::: local-only block at line {start + 1}")
+            # Preserve line boundaries so surrounding blocks cannot join.
+            lines[start:end + 1] = [""] * (end - start + 1)
+            removed = True
+    return "\n".join(lines) if removed else md_text
+
+
 def convert_markdown(
     md_text: str,
     *,
@@ -1045,7 +1071,7 @@ def convert_markdown(
         Confluence Storage Format XHTML string.
     """
     parser = _create_parser()
-    tokens = parser.parse(md_text)
+    tokens = parser.parse(strip_local_only(md_text))
     renderer = ConfluenceRenderer(
         html_macro_name=html_macro_name,
         html_macro_format=html_macro_format,
@@ -1068,7 +1094,7 @@ def extract_h1_title(md_text: str) -> str | None:
     Returns the title string, or None if no H1 is found.
     """
     parser = _create_parser()
-    tokens = parser.parse(md_text)
+    tokens = parser.parse(strip_local_only(md_text))
     for i, token in enumerate(tokens):
         if token.type == "heading_open" and token.tag == "h1":
             # The next token should be an inline token with the heading content

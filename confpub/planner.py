@@ -16,7 +16,7 @@ from typing import Any
 from confpub.assets import discover_assets, merge_assets
 from confpub.config import load_config, resolve_html_macro_settings
 from confpub.confluence import ConfluenceClient
-from confpub.converter import convert_markdown, detect_unconverted_page_title_links, fingerprint_content
+from confpub.converter import convert_markdown, detect_unconverted_page_title_links, fingerprint_content, strip_local_only
 from confpub.errors import ERR_IO_FILE_NOT_FOUND, ERR_VALIDATION_REQUIRED, ConfpubError
 from confpub.html_macro_detection import html_macro_fallback_warnings
 from confpub.lockfile import load_lockfile
@@ -100,7 +100,7 @@ def create_plan(
             )
 
         # Read and convert markdown
-        md_text = source_path.read_text(encoding="utf-8")
+        md_text = strip_local_only(source_path.read_text(encoding="utf-8"))
         from confpub.macro_profiles import prepare_macros
         prepared_macros = prepare_macros(md_text, source_path.parent, macro_profiles)
         for warning in prepared_macros.warnings:

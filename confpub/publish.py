@@ -13,7 +13,7 @@ from typing import Any
 from confpub.assets import discover_assets, discover_html_macro_warnings, merge_assets, rewrite_html_macro_urls, rewrite_image_urls, upload_assets
 from confpub.config import load_config, resolve_html_macro_settings
 from confpub.confluence import ConfluenceClient, build_page_url
-from confpub.converter import convert_markdown, detect_unconverted_page_title_links, fingerprint_content
+from confpub.converter import convert_markdown, detect_unconverted_page_title_links, fingerprint_content, strip_local_only
 from confpub.errors import (
     ERR_IO_FILE_NOT_FOUND,
     ERR_VALIDATION_REQUIRED,
@@ -85,7 +85,7 @@ def publish_page(
     page_title = derive_title(file, title)
 
     # Read and convert
-    md_text = source_path.read_text(encoding="utf-8")
+    md_text = strip_local_only(source_path.read_text(encoding="utf-8"))
 
     # Build client (needed for is_cloud detection)
     config = load_config()
