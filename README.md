@@ -443,6 +443,22 @@ confpub converts Markdown to Confluence Storage Format (and back via `page pull`
 | `::: excerpt` | Excerpt macro (body) |
 | `::: html` | HTML macro (preserves `<style>`, `<script>`, `<iframe>`) |
 
+### Local-only content
+
+Use a `local-only` container for local notes or generated previews that should
+not be published:
+
+```markdown
+::: local-only
+![Local preview](preview.png)
+:::
+```
+
+The body remains in the source file but is omitted from Confluence output and
+automatic attachment discovery. Explicit manifest assets are unaffected; create
+a fresh plan when changing exclusions. Close the container explicitly, and use
+a longer opening and closing fence if the body contains shorter colon fences.
+
 ### Learn site-specific macros
 
 Confluence Marketplace and Forge apps can use different macro keys and storage shapes on different sites. Learn the actual contract from a known-good page instead of hardcoding the app:

@@ -794,6 +794,7 @@ def build_guide() -> dict[str, Any]:
                     "(title, space, parent, labels, page_id); "
                     "used by page.publish; ignored when a manifest is used"
                 ),
+                "local_only":     "::: local-only\\nlocal-only content\\n::: → omitted from publication and automatic attachment discovery",
                 "panels":         "::: panel Title\\ncontent\\n::: → ac:structured-macro panel",
                 "expand":         "::: expand Title\\ncontent\\n::: → ac:structured-macro expand",
                 "layouts":        ":::: layout two-equal\\n::: cell\\n...\\n::::\\n → ac:layout with ac:layout-section. Content outside layout blocks is auto-wrapped in a single-column layout (Confluence requires all content in layout cells when layouts are used).",
