@@ -289,3 +289,42 @@ class TestMacroRoundTrips:
     def test_jira_key_round_trip(self):
         md = self._round_trip("{jira:PROJ-42}")
         assert "{jira:PROJ-42}" in md
+
+
+class TestNamedExcerptRoundTrip:
+    def test_existing_named_excerpts_and_includes_keep_identifiers(self):
+        from bs4 import BeautifulSoup
+
+        html = (
+            '<ac:structured-macro ac:name="excerpt"><ac:parameter ac:name="name">Summary &amp; hidden details</ac:parameter>'
+            '<ac:rich-text-body><p>Visible excerpt</p></ac:rich-text-body></ac:structured-macro>'
+            '<ac:structured-macro ac:name="excerpt"><ac:parameter ac:name="hidden">true</ac:parameter>'
+            '<ac:parameter ac:name="name">Private notes</ac:parameter>'
+            '<ac:rich-text-body><p>Hidden excerpt</p></ac:rich-text-body></ac:structured-macro>'
+            '<ac:structured-macro ac:name="excerpt-include"><ac:parameter ac:name="">'
+            '<ac:link><ri:page ri:content-title="Service Overview" ri:space-key="DOCS" /></ac:link></ac:parameter>'
+            '<ac:parameter ac:name="name">Summary &amp; hidden details</ac:parameter></ac:structured-macro>'
+            '<ac:structured-macro ac:name="excerpt-include"><ac:parameter ac:name="">'
+            '<ac:link><ri:page ri:content-title="Service Overview" /></ac:link></ac:parameter>'
+            '<ac:parameter ac:name="name">Private notes</ac:parameter></ac:structured-macro>'
+        )
+        md = convert_storage_to_markdown(html).markdown
+        assert '::: excerpt name="Summary & hidden details"' in md
+        assert '::: excerpt hidden name="Private notes"' in md
+        assert '{excerpt-include:Service Overview|space=DOCS|name=Summary & hidden details}' in md
+        assert '{excerpt-include:Service Overview|name=Private notes}' in md
+        storage = BeautifulSoup(convert_markdown(md), "html.parser")
+        excerpts = storage.find_all("ac:structured-macro", attrs={"ac:name": "excerpt"})
+        includes = storage.find_all("ac:structured-macro", attrs={"ac:name": "excerpt-include"})
+        names = lambda macros: [m.find("ac:parameter", attrs={"ac:name": "name"}).get_text() for m in macros]
+        assert names(excerpts) == names(includes) == ["Summary & hidden details", "Private notes"]
+        assert excerpts[0].find("ac:parameter", attrs={"ac:name": "hidden"}) is None
+        assert excerpts[1].find("ac:parameter", attrs={"ac:name": "hidden"}).get_text() == "true"
+        assert includes[0].find("ri:page")["ri:space-key"] == "DOCS"
+
+    def test_quoted_excerpt_name_preserves_literal_punctuation(self):
+        html = '<ac:structured-macro ac:name="excerpt"><ac:parameter ac:name="name">He said &quot;hello&quot;; then left</ac:parameter><ac:rich-text-body><p>Body</p></ac:rich-text-body></ac:structured-macro>'
+        md = convert_storage_to_markdown(html).markdown
+        storage = convert_markdown(md)
+        from bs4 import BeautifulSoup
+        assert BeautifulSoup(storage, "html.parser").find("ac:parameter", attrs={"ac:name": "name"}).get_text() == 'He said "hello"; then left'

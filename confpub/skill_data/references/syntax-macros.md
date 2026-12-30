@@ -94,6 +94,7 @@ Embed another page's content (or excerpt) inline.
 
 {excerpt-include:Service Overview}
 {excerpt-include:Auth Service|space=PLATFORM}
+{excerpt-include:Auth Service|space=PLATFORM|name=Service summary}
 ```
 
 `include` embeds the full page. `excerpt-include` embeds only the content inside that page's `::: excerpt` block.

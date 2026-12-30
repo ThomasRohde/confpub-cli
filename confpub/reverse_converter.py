@@ -8,6 +8,7 @@ This module is pure: no network, no file I/O, no side effects.
 
 from __future__ import annotations
 
+import json
 import re
 from dataclasses import dataclass, field
 from typing import Any
@@ -284,6 +285,8 @@ class ConfluenceMarkdownConverter(MarkdownConverter):
         params: dict[str, str] = {}
         if space_key:
             params["space"] = space_key
+        if macro_name == "excerpt-include" and el.has_attr("data-macro-excerpt-name"):
+            params["name"] = str(el["data-macro-excerpt-name"])
         is_block = el.name != "span"
         return self._build_macro_syntax(macro_name, page_title, params, is_block)
 
@@ -296,6 +299,8 @@ class ConfluenceMarkdownConverter(MarkdownConverter):
         else:
             body_text = el.get_text().strip()
         header = "excerpt hidden" if hidden else "excerpt"
+        if el.has_attr("data-macro-excerpt-name"):
+            header += " name=" + json.dumps(str(el["data-macro-excerpt-name"]), ensure_ascii=False)
         return f"\n\n::: {header}\n{body_text}\n:::\n\n"
 
     def _convert_learned_macro(self, el: Tag, profile: Any) -> str:
@@ -454,6 +459,10 @@ def _preprocess_storage_format(
             if param_name == "language":
                 div["data-macro-language"] = param.get_text()
 
+        if macro_name in ("excerpt", "excerpt-include"):
+            name = macro.find("ac:parameter", attrs={"ac:name": "name"}, recursive=False)
+            if name is not None:
+                div["data-macro-excerpt-name"] = name.get_text()
         if page_ref_title:
             div["data-macro-page-title"] = page_ref_title
         if page_ref_space:
