@@ -181,6 +181,16 @@ class TestTables:
 
 
 class TestLists:
+    @pytest.mark.parametrize("tag", ["ul", "ol"])
+    def test_adjacent_lists_remain_separate(self, tag):
+        from bs4 import BeautifulSoup
+        from confpub.converter import convert_markdown
+
+        html = "".join(f"<{tag}><li>{item}</li></{tag}>" for item in ("First", "Second", "Third"))
+        result = convert_storage_to_markdown(html)
+        lists = BeautifulSoup(convert_markdown(result.markdown), "html.parser").find_all(tag)
+        assert [node.get_text() for node in lists] == ["First", "Second", "Third"]
+
     def test_unordered_list(self):
         html = "<ul><li>item one</li><li>item two</li></ul>"
         result = convert_storage_to_markdown(html)

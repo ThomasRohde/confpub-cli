@@ -58,6 +58,18 @@ class ConfluenceMarkdownConverter(MarkdownConverter):
         # Regular spans are handled in convert_span by returning raw text.
         super().__init__(**kwargs)
 
+    def convert_list(self, el: Tag, text: str, parent_tags: set | None = None) -> str:
+        previous = el.find_previous_sibling()
+        alternate = False
+        while previous and previous.name == el.name:
+            alternate = not alternate
+            previous = previous.find_previous_sibling()
+        if alternate:
+            text = re.sub(r"(?m)^- ", "+ ", text) if el.name == "ul" else re.sub(r"(?m)^(\d+)\. ", r"\1) ", text)
+        return super().convert_list(el, text, parent_tags=parent_tags or set())
+
+    convert_ul = convert_ol = convert_list
+
     # ------------------------------------------------------------------
     # Definition list support
     # ------------------------------------------------------------------
