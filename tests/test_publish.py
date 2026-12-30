@@ -103,6 +103,7 @@ class TestPublishDryRun:
         assert result["dry_run"] is True
         assert result["changes"][0]["type"] == "page.create"
         assert result["changes"][0]["title"] == "Readme"
+        assert any("Parent page" in warning for warning in result["warnings"])
 
     @patch("confpub.publish.load_config")
     @patch("confpub.publish.ConfluenceClient")
@@ -135,6 +136,28 @@ class TestPublishDryRun:
 
         mock_client.create_page.assert_not_called()
         mock_client.update_page.assert_not_called()
+
+
+    @pytest.mark.parametrize("operation", ["update", "noop"])
+    @patch("confpub.publish.load_config")
+    @patch("confpub.publish.ConfluenceClient")
+    def test_dry_run_existing_page_skips_parent_lookup(self, MockClient, mock_config, source_dir, mock_client, operation):
+        MockClient.return_value = mock_client
+        mock_config.return_value = ResolvedConfig(base_url="https://test.atlassian.net/wiki")
+        source = source_dir / "readme.md"
+        from confpub.converter import convert_markdown, fingerprint_content
+        mock_client.fingerprint_page.return_value = (
+            fingerprint_content(convert_markdown(source.read_text())) if operation == "noop" else None
+        )
+
+        result = publish_page(
+            file=str(source), space="DEV", parent="Folder",
+            page_id="existing_456", dry_run=True,
+        )
+
+        assert result["changes"][0]["type"] == f"page.{operation}"
+        assert not any("Parent page" in warning for warning in result.get("warnings", []))
+        mock_client.get_page.assert_not_called()
 
 
 class TestPublishCreate:
