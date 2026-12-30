@@ -80,6 +80,8 @@ Content available via excerpt-include but not shown here.
 :::
 ```
 
+Use `name="Service summary"` to define a named excerpt: `::: excerpt name="Service summary"` (combine with `hidden` if needed). Refer to it with `{excerpt-include:This Page Title|name=Service summary}`.
+
 ## When to Use Which
 
 | Situation | Container | Why |

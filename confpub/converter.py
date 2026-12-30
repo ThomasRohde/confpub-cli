@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import hashlib
 import re
+import shlex
 import uuid
 from html import escape
 from typing import Any
@@ -741,9 +742,13 @@ class ConfluenceRenderer:
         info = tokens[idx].info.strip() if tokens[idx].info else ""
         # info is e.g. "excerpt hidden" — strip the container name prefix
         rest = info[len("excerpt"):].strip() if info.startswith("excerpt") else info
+        options = shlex.split(rest)
         self._output.append('<ac:structured-macro ac:name="excerpt">')
-        if "hidden" in rest.lower():
+        if any(option.lower() == "hidden" for option in options):
             self._output.append('<ac:parameter ac:name="hidden">true</ac:parameter>')
+        name = next((option[5:] for option in options if option.startswith("name=")), None)
+        if name is not None:
+            self._output.append(f'<ac:parameter ac:name="name">{escape(name)}</ac:parameter>')
         self._output.append("<ac:rich-text-body>")
         return idx + 1
 
