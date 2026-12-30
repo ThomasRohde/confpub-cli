@@ -2,6 +2,7 @@
 
 import pytest
 
+from confpub.converter import convert_markdown
 from confpub.reverse_converter import convert_storage_to_markdown
 
 
@@ -57,12 +58,28 @@ class TestLinks:
     def test_confluence_page_link(self):
         html = '<ac:link><ri:page ri:content-title="Getting Started" /><ac:plain-text-link-body>Start Here</ac:plain-text-link-body></ac:link>'
         result = convert_storage_to_markdown(html)
-        assert "[Start Here](Getting Started)" in result.markdown
+        assert "[Start Here](<Getting Started>)" in result.markdown
+        assert 'ri:content-title="Getting Started"' in convert_markdown(result.markdown)
 
     def test_confluence_page_link_no_body(self):
         html = '<ac:link><ri:page ri:content-title="Overview" /></ac:link>'
         result = convert_storage_to_markdown(html)
-        assert "[Overview](Overview)" in result.markdown
+        assert "[Overview](<Overview>)" in result.markdown
+
+    def test_confluence_page_link_with_bracket(self):
+        html = '<ac:link><ri:page ri:content-title="ABC#1] Service Overview" /><ac:plain-text-link-body>ABC#1] Service Overview</ac:plain-text-link-body></ac:link>'
+        result = convert_storage_to_markdown(html)
+        storage = convert_markdown(result.markdown)
+        assert 'ri:content-title="ABC#1] Service Overview"' in storage
+        assert "<ac:plain-text-link-body>ABC#1] Service Overview</ac:plain-text-link-body>" in storage
+
+    @pytest.mark.parametrize("anchor", ["Details", "D%C3%A9tails", "Some Details", "Heading/Part.a", "Heading#Sub"])
+    def test_confluence_page_link_with_anchor(self, anchor):
+        html = f'<ac:link ac:anchor="{anchor}"><ri:page ri:content-title="ABC#1] Service Overview" /><ac:plain-text-link-body>Details</ac:plain-text-link-body></ac:link>'
+        result = convert_storage_to_markdown(html)
+        storage = convert_markdown(result.markdown)
+        assert f'ac:anchor="{anchor}"' in storage
+        assert 'ri:content-title="ABC#1] Service Overview"' in storage
 
 
 class TestImages:

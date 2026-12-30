@@ -11,6 +11,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, field
 from typing import Any
+from urllib.parse import quote
 
 from bs4 import BeautifulSoup, NavigableString, Tag
 from markdownify import MarkdownConverter
@@ -364,7 +365,13 @@ class ConfluenceMarkdownConverter(MarkdownConverter):
         page_title = el.get("data-confluence-page", "")
         if page_title:
             link_text = text.strip() or page_title
-            return f"[{link_text}]({page_title})"
+            link_text = re.sub(r"(?<!\\)([\[\]])", r"\\\1", link_text)
+            page_title = re.sub(r"([<>\\])", r"\\\1", page_title)
+            page_title = page_title.replace("%", "%25").replace("#", "%23")
+            anchor = el.get("data-confluence-anchor", "")
+            if anchor:
+                page_title += "#" + quote(anchor, safe="")
+            return f"[{link_text}](<{page_title}>)"
         return super().convert_a(el, text, parent_tags=parent_tags or set())
 
 
@@ -598,6 +605,8 @@ def _preprocess_storage_format(
             page_title = ri_page.get("ri:content-title", "")
             a["data-confluence-page"] = page_title
             a["href"] = page_title
+            if link.get("ac:anchor"):
+                a["data-confluence-anchor"] = link["ac:anchor"]
 
         # Get link body text
         link_body = link.find("ac:link-body") or link.find("ac:plain-text-link-body")
