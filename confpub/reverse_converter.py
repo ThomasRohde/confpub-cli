@@ -58,6 +58,25 @@ class ConfluenceMarkdownConverter(MarkdownConverter):
         # Regular spans are handled in convert_span by returning raw text.
         super().__init__(**kwargs)
 
+    def convert_li(self, el: Tag, text: str, parent_tags: set | None = None) -> str:
+        if el.find_parent(["td", "th"]):
+            return f"<li>{text.strip()}</li>"
+        return super().convert_li(el, text, parent_tags=parent_tags or set())
+
+    def convert_list(self, el: Tag, text: str, parent_tags: set | None = None) -> str:
+        if el.find_parent(["td", "th"]):
+            start = f' start="{el["start"]}"' if el.name == "ol" and str(el.get("start", "")).isdigit() else ""
+            text = re.sub(r"(?<!\\)\|", r"\\|", text.strip())
+            return f"<{el.name}{start}>{text}</{el.name}>"
+        return super().convert_list(el, text, parent_tags=parent_tags or set())
+
+    convert_ul = convert_ol = convert_list
+
+    def convert_p(self, el: Tag, text: str, parent_tags: set | None = None) -> str:
+        if el.find_parent("li") and el.find_parent(["td", "th"]):
+            return f"<p>{text.strip()}</p>"
+        return super().convert_p(el, text, parent_tags=parent_tags or set())
+
     # ------------------------------------------------------------------
     # Definition list support
     # ------------------------------------------------------------------

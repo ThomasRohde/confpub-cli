@@ -2,6 +2,7 @@
 
 import pytest
 
+from confpub.converter import convert_markdown
 from confpub.reverse_converter import convert_storage_to_markdown
 
 
@@ -165,6 +166,26 @@ class TestAdmonitionMacros:
 
 
 class TestTables:
+    def test_list_in_table_cell_round_trip(self):
+        from bs4 import BeautifulSoup
+
+        html = (
+            "<table><tr><th>Items</th><th>Other</th></tr>"
+            "<tr><td><ul><li><p>First | detail</p></li>"
+            '<li><p><strong>Second</strong></p><ol start="3"><li>Nested</li></ol></li>'
+            "</ul></td><td>Unchanged</td></tr></table>"
+        )
+        result = convert_storage_to_markdown(html)
+        storage = BeautifulSoup(convert_markdown(result.markdown), "html.parser")
+        cells = storage.find_all("td")
+        items = cells[0].ul.find_all("li", recursive=False)
+        assert len(items) == 2
+        assert items[0].p.get_text() == "First | detail"
+        assert items[1].strong.get_text() == "Second"
+        assert items[1].ol["start"] == "3"
+        assert items[1].ol.li.get_text() == "Nested"
+        assert cells[1].get_text() == "Unchanged"
+
     def test_simple_table(self):
         html = (
             "<table>"
