@@ -202,8 +202,7 @@ def publish_page(
             change["labels_to_apply"] = labels
 
         warnings = list(warnings)
-        parent_page = client.get_page(space, parent)
-        if not parent_page:
+        if operation == "create" and not client.get_page(space, parent):
             warnings.append(f"Parent page '{parent}' not found in space '{space}' — publish will fail")
 
         result_dict: dict[str, Any] = {
