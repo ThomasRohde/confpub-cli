@@ -460,6 +460,15 @@ Then reference a local UTF-8 source file:
 {macro:mermaid|source=diagrams/checkout-flow}
 ```
 
+For Forge apps that store the source in a custom ADF text parameter rather than the default body, inspect the candidate parameter names and explicitly select the key:
+
+```bash
+confpub macro learn --from-page 123456 --alias diagram --source-parameter diagram-code --dry-run
+confpub macro learn --from-page 123456 --alias diagram --source-parameter diagram-code
+```
+
+The same `{macro:diagram|source=diagram.txt}` syntax works in both directions. The selected parameter must be unique and text-valued, and its example value is removed from the stored template.
+
 The profile is scoped to the configured Confluence URL. Attachment-backed profiles upload the source automatically; classic body and Forge ADF profiles embed it in the learned body shape. Verify the rendered page after publishing because successful storage does not prove a third-party macro executed correctly.
 
 `page pull` preserves the same abstraction: attachment-backed sources point to downloaded attachments, while embedded classic or Forge bodies are extracted into local `macro-sources` files.

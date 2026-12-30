@@ -939,7 +939,14 @@ class ConfluenceRenderer:
         if root is None:
             raise ValueError(f"Learned Forge macro '{profile.alias}' has an invalid template")
         if profile.body_type == "adf-body":
-            body = root.find("ac:adf-parameter", attrs={"key": "__body-content"})
+            source_parameter = getattr(profile, "source_parameter", None)
+            if source_parameter is not None:
+                from confpub.macro_profiles import get_adf_source_parameter
+                if source_parameter in invocation:
+                    raise ValueError(f"Learned Forge macro '{profile.alias}' source parameter cannot be overridden")
+                body = get_adf_source_parameter(root, source_parameter)
+            else:
+                body = root.find("ac:adf-parameter", attrs={"key": "__body-content"})
             if body is None:
                 raise ValueError(f"Learned Forge macro '{profile.alias}' has no body parameter")
             body.clear()

@@ -21,6 +21,15 @@ Invoke the learned profile with an explicit local source file:
 {macro:mermaid|source=diagrams/checkout-flow}
 ```
 
+For Forge apps that store the source in a custom ADF text parameter rather than the default body, inspect the candidate parameter names and explicitly select the key:
+
+```bash
+confpub macro learn --from-page 123456 --alias diagram --source-parameter diagram-code --dry-run
+confpub macro learn --from-page 123456 --alias diagram --source-parameter diagram-code
+```
+
+The same `{macro:diagram|source=diagram.txt}` syntax works in both directions. The selected parameter must be unique and text-valued, and its example value is removed from the stored template.
+
 For attachment-backed macros, confpub uploads the source file and sets the learned attachment parameter to its basename. For plain-text, rich-text, and Forge body macros, confpub reads the UTF-8 source into the learned body shape. Body-less macros do not require `source`.
 
 On `page pull`, attachment-backed sources reuse the downloaded attachment path. Embedded classic and Forge bodies are extracted into `assets/.../macro-sources/` and the generated `{macro:alias|source=...}` invocation points to that file, preserving the publish round-trip.

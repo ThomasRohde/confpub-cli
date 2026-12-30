@@ -477,10 +477,10 @@ def build_guide() -> dict[str, Any]:
                 "group": "config",
                 "mutates": True,
                 "description": "Persist a site-scoped learned macro profile from a known-good page",
-                "flags": ["--from-page", "--alias", "--candidate", "--dry-run"],
+                "flags": ["--from-page", "--alias", "--candidate", "--source-parameter", "--dry-run"],
                 "agent_hint": (
                     "Use a stable alias such as mermaid. Profiles are scoped to the configured Confluence URL; "
-                    "invoke them as {macro:alias|source=<local-file>}."
+                    "invoke them as {macro:alias|source=<local-file>}. For Forge macros whose source is stored in a custom text parameter, use --source-parameter KEY."
                 ),
             },
             "macro.list": {

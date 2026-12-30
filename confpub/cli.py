@@ -902,6 +902,7 @@ def macro_learn(
     from_page: str = typer.Option(..., "--from-page", help="Page ID containing a working macro"),
     alias: str = typer.Option(..., "--alias", help="Stable local alias used in {macro:alias|...} syntax"),
     candidate: Optional[int] = typer.Option(None, "--candidate", help="1-based candidate index when several macros are present"),
+    source_parameter: Optional[str] = typer.Option(None, "--source-parameter", help="Forge ADF text parameter populated from the local source file"),
     dry_run: bool = typer.Option(False, "--dry-run", help="Show the learned profile without persisting it"),
 ) -> None:
     """Learn and persist a site-scoped macro profile from a known-good page."""
@@ -919,6 +920,7 @@ def macro_learn(
             from_page=from_page,
             alias=alias,
             candidate_index=candidate,
+            source_parameter=source_parameter,
             dry_run=dry_run,
         )
 

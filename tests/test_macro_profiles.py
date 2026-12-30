@@ -179,3 +179,118 @@ def test_macro_learn_cli_persists_selected_profile(run_cli, monkeypatch, tmp_pat
     assert payload["result"]["profile"]["macro_name"] == "mermaid-cloud"
     assert payload["result"]["profile"]["body_type"] == "attachment"
     assert "mermaid" in load_macro_profiles("https://flounder.atlassian.net")
+
+
+ADF_DIAGRAM_STORAGE = (
+    '<ac:adf-extension><ac:adf-node type="extension">'
+    '<ac:adf-attribute key="extension-key">example/app/static/diagram</ac:adf-attribute>'
+    '<ac:adf-attribute key="local-id">old</ac:adf-attribute>'
+    '<ac:adf-attribute key="parameters"><ac:adf-parameter key="guest-params">'
+    '<ac:adf-parameter key="diagram-code">sample source</ac:adf-parameter>'
+    '<ac:adf-parameter key="theme">light</ac:adf-parameter>'
+    '</ac:adf-parameter></ac:adf-attribute></ac:adf-node></ac:adf-extension>'
+)
+
+
+def _mock_adf_page(storage=ADF_DIAGRAM_STORAGE):
+    client = MagicMock()
+    client.get_page_by_id.return_value = {
+        "id": "123", "title": "Example",
+        "body": {"storage": {"value": storage}},
+    }
+    client.get_attachments.return_value = []
+    return client
+
+
+def test_custom_adf_parameter_learn_publish_pull_republish(run_cli, monkeypatch, tmp_path):
+    from bs4 import BeautifulSoup
+
+    monkeypatch.setattr("confpub.config.CONFIG_DIR", tmp_path)
+    monkeypatch.setenv("CONFPUB_URL", "https://example.atlassian.net")
+    monkeypatch.setattr("confpub.confluence.build_client", _mock_adf_page)
+
+    inspect = run_cli("macro", "inspect", "--from-page", "123")
+    assert inspect.exit_code == 0, inspect.output
+    candidate = json.loads(inspect.output)["result"]["candidates"][0]
+    assert "diagram-code" in candidate["source_parameter_candidates"]
+    assert "guest-params" not in candidate["source_parameter_candidates"]
+    assert "sample source" not in inspect.output
+
+    args = ("macro", "learn", "--from-page", "123", "--alias", "diagram",
+            "--source-parameter", "diagram-code")
+    preview = run_cli(*args, "--dry-run")
+    assert preview.exit_code == 0, preview.output
+    assert not (tmp_path / "macros.json").exists()
+
+    learned = run_cli(*args)
+    assert learned.exit_code == 0, learned.output
+    assert "sample source" not in (tmp_path / "macros.json").read_text()
+    profiles = load_macro_profiles("https://example.atlassian.net")
+    assert profiles["diagram"].source_parameter == "diagram-code"
+    assert profiles["diagram"].body_type == "adf-body"
+
+    diagram = "@startuml\nAlice -> Bob: <hello> & café\n\n@enduml\n"
+    (tmp_path / "diagram.puml").write_text(diagram, encoding="utf-8")
+    markdown = "{macro:diagram|source=diagram.puml}"
+    prepared = prepare_macros(markdown, tmp_path, profiles)
+    assert not prepared.assets and not prepared.warnings
+
+    def render(md):
+        prepared = prepare_macros(md, tmp_path, profiles)
+        return convert_markdown(md, macro_profiles=profiles, macro_sources=prepared.sources)
+
+    def source_value(storage):
+        root = BeautifulSoup(storage, "html.parser")
+        return root.find("ac:adf-parameter", attrs={"key": "diagram-code"}).get_text()
+
+    first = render(markdown)
+    assert source_value(first) == diagram
+    assert "sample source" not in first
+    assert 'key="theme">light' in first
+
+    pulled = convert_storage_to_markdown(first, macro_profiles=profiles)
+    assert not pulled.unknown_macros and not pulled.warnings
+    assert list(pulled.generated_files.values()) == [diagram]
+    for path, content in pulled.generated_files.items():
+        dest = tmp_path / path
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest.write_text(content, encoding="utf-8")
+    second = render(pulled.markdown)
+    assert source_value(second) == diagram
+    assert 'key="theme">light' in second
+
+
+def test_custom_source_parameter_rejects_invalid_selection(run_cli, monkeypatch, tmp_path):
+    monkeypatch.setattr("confpub.config.CONFIG_DIR", tmp_path)
+    monkeypatch.setenv("CONFPUB_URL", "https://example.atlassian.net")
+    for storage, bad_key in [
+        (ADF_DIAGRAM_STORAGE, "missing"),
+        (ADF_DIAGRAM_STORAGE, "guest-params"),
+        (ADF_DIAGRAM_STORAGE.replace(
+            '<ac:adf-parameter key="theme">light</ac:adf-parameter>',
+            '<ac:adf-parameter key="diagram-code">second</ac:adf-parameter>',
+        ), "diagram-code"),
+        (MERMAID_STORAGE, "filename"),
+    ]:
+        monkeypatch.setattr("confpub.confluence.build_client", lambda: _mock_adf_page(storage))
+        result = run_cli("macro", "learn", "--from-page", "123", "--alias", "diagram",
+                         "--source-parameter", bad_key)
+        assert result.exit_code == 10, result.output
+        assert not (tmp_path / "macros.json").exists()
+
+
+def test_custom_source_parameter_fails_if_source_disappears_or_is_overridden(monkeypatch, tmp_path):
+    import pytest
+    from confpub.errors import ConfpubError
+    from confpub.macro_profiles import learn_macro_profile
+
+    monkeypatch.setattr("confpub.config.CONFIG_DIR", tmp_path)
+    learn_macro_profile(_mock_adf_page(), base_url="https://example.atlassian.net",
+                        from_page="123", alias="diagram", source_parameter="diagram-code")
+    profiles = load_macro_profiles("https://example.atlassian.net")
+    with pytest.raises(ConfpubError, match="exactly one"):
+        convert_storage_to_markdown(ADF_DIAGRAM_STORAGE.replace("diagram-code", "renamed"),
+                                    macro_profiles=profiles)
+    with pytest.raises(ValueError, match="cannot be overridden"):
+        convert_markdown("{macro:diagram|source=diagram.txt|diagram-code=bad}",
+                         macro_profiles=profiles, macro_sources={"diagram.txt": "new source"})
