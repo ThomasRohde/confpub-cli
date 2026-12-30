@@ -35,6 +35,7 @@ class MacroProfile(BaseModel):
     attachment_parameter: str | None = None
     attachment_media_type: str | None = None
     storage_template: str | None = None
+    source_parameter: str | None = None
     source_page_id: str | None = None
     source_page_title: str | None = None
     learned_at: str | None = None
@@ -50,6 +51,16 @@ class MacroProfile(BaseModel):
         result["publish_supported"] = self.publish_supported
         if self.storage_template:
             result["has_storage_template"] = True
+            if self.storage_format == "forge-adf-extension":
+                root = BeautifulSoup(self.storage_template, "html.parser")
+                names = [
+                    str(tag["key"]) for tag in root.find_all("ac:adf-parameter", attrs={"key": True})
+                    if tag.find(True) is None
+                ]
+                result["source_parameter_candidates"] = sorted({
+                    name for name in names
+                    if len(root.find_all("ac:adf-parameter", attrs={"key": name})) == 1
+                })
         if index is not None:
             result["index"] = index
         return result
@@ -205,6 +216,17 @@ def extract_macro_candidates(
     return candidates
 
 
+def get_adf_source_parameter(adf: Any, key: str) -> Any:
+    """Find a unique, text-valued ADF parameter; never guess on ambiguity."""
+    matches = adf.find_all("ac:adf-parameter", attrs={"key": key})
+    if len(matches) != 1 or matches[0].find(True) is not None:
+        raise ConfpubError(
+            ERR_VALIDATION_REQUIRED,
+            f"Forge source parameter '{key}' must identify exactly one text-valued parameter",
+        )
+    return matches[0]
+
+
 def _sanitize_adf_template(adf: Any) -> str:
     """Remove sample body content and volatile identity before persisting a Forge shape."""
     soup = BeautifulSoup(str(adf), "html.parser")
@@ -273,6 +295,7 @@ def learn_macro_profile(
     from_page: str,
     alias: str,
     candidate_index: int | None = None,
+    source_parameter: str | None = None,
     dry_run: bool = False,
 ) -> dict[str, Any]:
     page = client.get_page_by_id(from_page)
@@ -284,6 +307,22 @@ def learn_macro_profile(
         title=page.get("title"),
     )
     selected = select_macro_candidate(candidates, candidate_index=candidate_index)
+    if source_parameter is not None:
+        if selected.storage_format != "forge-adf-extension" or not selected.storage_template:
+            raise ConfpubError(ERR_VALIDATION_REQUIRED, "--source-parameter requires a Forge ADF macro")
+        key = source_parameter.strip()
+        if not key:
+            raise ConfpubError(ERR_VALIDATION_REQUIRED, "--source-parameter must not be blank")
+        template = BeautifulSoup(selected.storage_template, "html.parser")
+        root = template.find("ac:adf-extension")
+        if root is None:
+            raise ConfpubError(ERR_VALIDATION_REQUIRED, "Invalid Forge ADF template")
+        get_adf_source_parameter(root, key).clear()
+        selected = selected.model_copy(update={
+            "source_parameter": key,
+            "body_type": "adf-body",
+            "storage_template": str(root),
+        })
     profile = selected.model_copy(update={
         "alias": alias.strip(),
         "learned_at": datetime.now(timezone.utc).isoformat(),

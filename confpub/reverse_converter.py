@@ -403,6 +403,10 @@ def _preprocess_storage_format(
             macro_name=inferred_name,
         )
         if learned:
+            source_parameter = getattr(learned, "source_parameter", None)
+            if source_parameter is not None:
+                from confpub.macro_profiles import get_adf_source_parameter
+                body_param = get_adf_source_parameter(adf, source_parameter)
             div = soup.new_tag("div")
             div["data-confluence-macro"] = inferred_name or learned.alias
             div["data-learned-alias"] = learned.alias
