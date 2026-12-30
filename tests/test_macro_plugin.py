@@ -1,5 +1,7 @@
 """Tests for Confluence macro syntax: forward conversion, reverse conversion, and round-trips."""
 
+import pytest
+
 from confpub.converter import convert_markdown
 from confpub.reverse_converter import convert_storage_to_markdown
 
@@ -289,3 +291,24 @@ class TestMacroRoundTrips:
     def test_jira_key_round_trip(self):
         md = self._round_trip("{jira:PROJ-42}")
         assert "{jira:PROJ-42}" in md
+
+
+class TestSyncedBlock:
+    def test_native_synced_block_survives_round_trip(self):
+        storage = (
+            '<ac:adf-extension><ac:adf-node type="bodied-sync-block">'
+            '<ac:adf-attribute key="resource-id">11111111-2222-4333-8444-555555555555</ac:adf-attribute>'
+            '<ac:adf-attribute key="local-id">aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee</ac:adf-attribute>'
+            '<ac:adf-content><h2>Example &amp; heading</h2><p>Line one\n\n\nLine two</p></ac:adf-content>'
+            '<ac:adf-mark key="breakout"><ac:adf-attribute key="mode">wide</ac:adf-attribute>'
+            '<ac:adf-attribute key="width">960</ac:adf-attribute></ac:adf-mark>'
+            '</ac:adf-node></ac:adf-extension>'
+        )
+        pulled = convert_storage_to_markdown(storage)
+        assert "::: synced" in pulled.markdown
+        assert not pulled.warnings
+        assert convert_markdown(pulled.markdown).strip() == storage
+
+    def test_synced_block_container_does_not_accept_unrelated_storage(self):
+        with pytest.raises(ValueError, match="Invalid Confluence synced block storage"):
+            convert_markdown('::: synced\n"<p>Not a synced block</p>"\n:::')

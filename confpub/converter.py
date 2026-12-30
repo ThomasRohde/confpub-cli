@@ -9,6 +9,7 @@ This module is pure: no network, no file I/O, no side effects.
 from __future__ import annotations
 
 import hashlib
+import json
 import re
 import uuid
 from html import escape
@@ -734,6 +735,26 @@ class ConfluenceRenderer:
         return idx + 1
 
     # ------------------------------------------------------------------
+    # Container: synced
+    # ------------------------------------------------------------------
+
+    def _render_container_synced_open(self, tokens: list[Token], idx: int, _o: Any, _e: Any) -> int:
+        from bs4 import BeautifulSoup
+
+        if [token.type for token in tokens[idx + 1:idx + 5]] != [
+            "paragraph_open", "inline", "paragraph_close", "container_synced_close"
+        ]:
+            raise ValueError("Invalid Confluence synced block storage")
+        storage = json.loads(tokens[idx + 2].content)
+        roots = BeautifulSoup(storage, "html.parser").find_all(True, recursive=False)
+        if len(roots) != 1 or roots[0].name != "ac:adf-extension" or not roots[0].find(
+            "ac:adf-node", attrs={"type": "bodied-sync-block"}, recursive=False
+        ):
+            raise ValueError("Invalid Confluence synced block storage")
+        self._output.append(str(roots[0]))
+        return idx + 5
+
+    # ------------------------------------------------------------------
     # Container: excerpt
     # ------------------------------------------------------------------
 
@@ -976,6 +997,7 @@ def _create_parser() -> MarkdownIt:
     container_plugin(md, name="layout")
     container_plugin(md, name="cell")
     container_plugin(md, name="excerpt")
+    container_plugin(md, name="synced")
     confluence_macro_plugin(md)
     return md
 
