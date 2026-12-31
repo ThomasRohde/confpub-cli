@@ -8,6 +8,7 @@ from __future__ import annotations
 import logging
 import re
 from typing import Any
+from urllib.parse import parse_qs, quote, urlsplit
 
 from confpub.config import ResolvedConfig, load_config
 from confpub.errors import (
@@ -135,10 +136,75 @@ class ConfluenceClient:
     # Page operations
     # ------------------------------------------------------------------
 
+    def _cloud_get(self, path: str, **params: Any) -> dict[str, Any]:
+        """Use Cloud v2 through the existing SDK's authenticated transport."""
+        self._call_count += 1
+        return self._api.get(f"api/v2/{path}", params=params or None)
+
+    def _cloud_results(self, path: str, **params: Any) -> list[dict[str, Any]]:
+        """Follow v2 cursor pagination without trusting arbitrary next URLs."""
+        results: list[dict[str, Any]] = []
+        cursors: set[str] = set()
+        while True:
+            response = self._cloud_get(path, **params)
+            results.extend(response.get("results", []))
+            next_link = response.get("_links", {}).get("next")
+            if not next_link:
+                return results
+            cursor = parse_qs(urlsplit(next_link).query).get("cursor", [""])[0]
+            if not cursor or cursor in cursors:
+                raise ValueError("Invalid Confluence pagination cursor")
+            cursors.add(cursor)
+            params["cursor"] = cursor
+
+    def _cloud_ancestors(self, page_id: str) -> list[dict[str, Any]]:
+        resources = {"page": "pages", "folder": "folders", "database": "databases",
+                     "whiteboard": "whiteboards", "embed": "embeds"}
+        path = f"pages/{quote(str(page_id), safe='')}"
+        ancestors: list[dict[str, Any]] = []
+        visited: set[str] = set()
+        while True:
+            if path in visited:
+                raise ValueError("Invalid Confluence ancestor chain")
+            visited.add(path)
+            batch = self._cloud_get(f"{path}/ancestors", limit=250).get("results", [])
+            ancestors = batch + ancestors
+            # The next batch is above the first ancestor, not a cursor URL.
+            if len(batch) < 250:
+                break
+            first = batch[0]
+            path = f"{resources[first['type']]}/{quote(str(first['id']), safe='')}"
+        # v2 returns IDs and types; Confpub needs the immediate parent's title.
+        if ancestors:
+            parent = ancestors[-1]
+            resource = resources.get(parent.get("type"))
+            if resource:
+                metadata = self._cloud_get(f"{resource}/{quote(str(parent['id']), safe='')}")
+                parent["title"] = metadata.get("title", "")
+        return ancestors
+
+    def _cloud_page(self, page: dict[str, Any], space: dict[str, Any] | None = None) -> dict[str, Any]:
+        """Restore the fields used by Confpub's existing page consumers."""
+        if space is None:
+            space = self._cloud_get(f"spaces/{quote(str(page['spaceId']), safe='')}")
+        page["space"] = space
+        page["ancestors"] = self._cloud_ancestors(str(page["id"])) if page.get("parentId") else []
+        if isinstance(page.get("version"), dict) and "createdAt" in page["version"]:
+            page["version"].setdefault("when", page["version"]["createdAt"])
+        return page
+
     def get_page(self, space: str, title: str) -> dict[str, Any] | None:
         """Get a page by space key and title."""
-        self._call_count += 1
         try:
+            if self._config.is_cloud:
+                spaces = self._cloud_results("spaces", keys=space)
+                if not spaces:
+                    return None
+                pages = self._cloud_results("pages", **{
+                    "space-id": spaces[0]["id"], "title": title, "status": "current", "body-format": "storage",
+                })
+                return self._cloud_page(pages[0], spaces[0]) if pages else None
+            self._call_count += 1
             result = self._api.get_page_by_title(space, title, expand="version,body.storage,space,ancestors")
             return result if result else None
         except Exception as exc:
@@ -147,8 +213,11 @@ class ConfluenceClient:
 
     def get_page_by_id(self, page_id: str) -> dict[str, Any]:
         """Get a page by its Confluence ID."""
-        self._call_count += 1
         try:
+            if self._config.is_cloud:
+                page = self._cloud_get(f"pages/{quote(str(page_id), safe='')}", **{"body-format": "storage"})
+                return self._cloud_page(page)
+            self._call_count += 1
             return self._api.get_page_by_id(page_id, expand="version,body.storage,space,ancestors")
         except Exception as exc:
             self._handle_error(exc, "get_page_by_id")
@@ -192,8 +261,25 @@ class ConfluenceClient:
         version_comment: str | None = None,
     ) -> dict[str, Any]:
         """Update an existing page."""
-        self._call_count += 1
         try:
+            if self._config.is_cloud:
+                path = f"pages/{quote(str(page_id), safe='')}"
+                current = self._cloud_get(path, **{"body-format": "storage"})
+                version = current.get("version", {}).get("number")
+                if current.get("id") != str(page_id) or current.get("status") != "current" or not isinstance(version, int):
+                    raise ValueError("Cannot determine current page version")
+                if current.get("title") == title and current.get("body", {}).get("storage", {}).get("value") == body:
+                    return current
+                next_version = {"number": version + 1}
+                if version_comment is not None:
+                    next_version["message"] = version_comment
+                self._call_count += 1
+                return self._api.put(f"api/v2/{path}", data={
+                    "id": str(page_id), "status": "current", "title": title,
+                    "body": {"representation": "storage", "value": body},
+                    "version": next_version,
+                })
+            self._call_count += 1
             return self._api.update_page(
                 page_id=page_id,
                 title=title,
@@ -289,8 +375,10 @@ class ConfluenceClient:
 
     def get_page_ancestors(self, page_id: str) -> list[dict[str, Any]]:
         """Get the ancestor chain of a page (root first, immediate parent last)."""
-        self._call_count += 1
         try:
+            if self._config.is_cloud:
+                return self._cloud_ancestors(page_id)
+            self._call_count += 1
             page = self._api.get_page_by_id(page_id, expand="ancestors")
             return page.get("ancestors", [])
         except Exception as exc:
@@ -346,8 +434,18 @@ class ConfluenceClient:
 
     def get_attachments(self, page_id: str) -> list[dict[str, Any]]:
         """List attachments on a page."""
-        self._call_count += 1
         try:
+            if self._config.is_cloud:
+                attachments = self._cloud_results(f"pages/{quote(str(page_id), safe='')}/attachments")
+                for attachment in attachments:
+                    attachment.setdefault("metadata", {})["mediaType"] = attachment.get("mediaType", "")
+                    attachment.setdefault("extensions", {})["fileSize"] = attachment.get("fileSize")
+                    links = attachment.setdefault("_links", {})
+                    download = links.get("download") or attachment.get("downloadLink")
+                    if download:
+                        links["download"] = download.removeprefix("/wiki") if download.startswith("/wiki/") else download
+                return attachments
+            self._call_count += 1
             result = self._api.get_attachments_from_content(page_id)
             if isinstance(result, dict):
                 return result.get("results", [])
@@ -510,8 +608,10 @@ class ConfluenceClient:
 
     def get_labels(self, page_id: str) -> list[dict[str, Any]]:
         """Get labels on a page."""
-        self._call_count += 1
         try:
+            if self._config.is_cloud:
+                return [_slim_label(label) for label in self._cloud_results(f"pages/{quote(str(page_id), safe='')}/labels")]
+            self._call_count += 1
             result = self._api.get_page_labels(page_id)
             raw = result.get("results", []) if isinstance(result, dict) else (result if isinstance(result, list) else [])
             return [_slim_label(lbl) for lbl in raw]
@@ -883,9 +983,12 @@ class ConfluenceClient:
 
     def fingerprint_page(self, page_id: str) -> str | None:
         """Get SHA-256 fingerprint of a page's storage format body."""
-        self._call_count += 1
         try:
-            page = self._api.get_page_by_id(page_id, expand="body.storage")
+            if self._config.is_cloud:
+                page = self._cloud_get(f"pages/{quote(str(page_id), safe='')}", **{"body-format": "storage"})
+            else:
+                self._call_count += 1
+                page = self._api.get_page_by_id(page_id, expand="body.storage")
             body = page.get("body", {}).get("storage", {}).get("value", "")
             from confpub.converter import fingerprint_content
             return fingerprint_content(body)
