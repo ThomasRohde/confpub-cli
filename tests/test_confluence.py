@@ -39,6 +39,12 @@ def client(mock_config):
         return c
 
 
+@pytest.fixture
+def legacy_api(client):
+    """Keep the existing V1 method tests exercising Data Center."""
+    client._config.base_url = "https://confluence.example.com"
+
+
 class TestHandleError:
     """Tests for _handle_error error-code classification."""
 
@@ -95,6 +101,7 @@ class TestClientConstruction:
         assert exc_info.value.code == ERR_AUTH_REQUIRED
 
 
+@pytest.mark.usefixtures("legacy_api")
 class TestGetPage:
     def test_returns_page(self, client):
         client._mock_api.get_page_by_title.return_value = {"id": "123", "title": "Test"}
@@ -129,6 +136,7 @@ class TestCreatePage:
         assert exc_info.value.code == ERR_CONFLICT_PAGE_EXISTS
 
 
+@pytest.mark.usefixtures("legacy_api")
 class TestUpdatePage:
     def test_updates_page(self, client):
         client._mock_api.update_page.return_value = {"id": "123", "version": {"number": 2}}
@@ -143,6 +151,7 @@ class TestDeletePage:
         assert result["deleted"] is True
 
 
+@pytest.mark.usefixtures("legacy_api")
 class TestCascadeDelete:
     def test_cascade_deletes_three_level_tree(self, client):
         """Cascade should delete grandchildren before children (depth-first)."""
@@ -216,6 +225,7 @@ class TestListPages:
         assert result["limit"] == 10
 
 
+@pytest.mark.usefixtures("legacy_api")
 class TestAttachments:
     def test_get_attachments(self, client):
         client._mock_api.get_attachments_from_content.return_value = {
@@ -244,6 +254,7 @@ class TestAttachments:
         assert call_kwargs[1].get("content_type") == "image/png"
 
 
+@pytest.mark.usefixtures("legacy_api")
 class TestDownloadAttachment:
     def test_relative_url_uses_api_url(self, client, tmp_path):
         """Relative _links.download paths are prefixed with self._api.url."""
@@ -421,6 +432,7 @@ class TestHandleError403Message:
         assert "page 11337730" in exc_info.value.error_message
 
 
+@pytest.mark.usefixtures("legacy_api")
 class TestLabels:
     def test_get_labels(self, client):
         client._mock_api.get_page_labels.return_value = {
@@ -665,6 +677,7 @@ class TestExportPage:
             client.export_page("123", "html", output)
 
 
+@pytest.mark.usefixtures("legacy_api")
 class TestDeleteAttachment:
     def test_delete_attachment(self, client):
         client._mock_api.get_attachments_from_content.return_value = {
@@ -749,6 +762,7 @@ class TestMovePage:
         assert exc_info.value.code == ERR_VALIDATION_NOT_FOUND
 
 
+@pytest.mark.usefixtures("legacy_api")
 class TestFingerprint:
     def test_fingerprint_page(self, client):
         client._mock_api.get_page_by_id.return_value = {
@@ -1101,3 +1115,127 @@ class TestBuildPageUrl:
     def test_dc_without_title(self):
         url = build_page_url("https://confluence.corp.com", False, "DEV", "456")
         assert url == "https://confluence.corp.com/spaces/DEV/pages/456"
+
+
+class TestCloudV2Reads:
+    def test_page_by_id_retains_storage_space_and_parent(self, client):
+        from unittest.mock import call
+        client._mock_api.get.side_effect = [
+            {"id": "42", "title": "Example", "spaceId": "1", "parentId": "9",
+             "body": {"storage": {"value": "<p>example</p>"}}, "version": {"number": 2, "createdAt": "2026-01-02"}},
+            {"id": "1", "key": "DEV"},
+            {"results": [{"id": "9", "type": "page"}]},
+            {"id": "9", "title": "Parent"},
+        ]
+        page = client.get_page_by_id("42")
+        assert page["body"]["storage"]["value"] == "<p>example</p>"
+        assert page["space"]["key"] == "DEV"
+        assert page["ancestors"] == [{"id": "9", "type": "page", "title": "Parent"}]
+        assert page["version"]["when"] == "2026-01-02"
+        assert client._mock_api.get.call_args_list == [
+            call("api/v2/pages/42", params={"body-format": "storage"}),
+            call("api/v2/spaces/1", params=None),
+            call("api/v2/pages/42/ancestors", params={"limit": 250}),
+            call("api/v2/pages/9", params=None),
+        ]
+        client._mock_api.get_page_by_id.assert_not_called()
+
+    def test_page_by_title_uses_space_key_and_current_page(self, client):
+        client._mock_api.get.side_effect = [
+            {"results": [{"id": "1", "key": "DEV"}]},
+            {"results": [{"id": "42", "title": "Example", "spaceId": "1", "parentId": None,
+                          "body": {"storage": {"value": "<p>example</p>"}}}]},
+        ]
+        page = client.get_page("DEV", "Example")
+        assert page["space"]["key"] == "DEV"
+        assert page["ancestors"] == []
+        client._mock_api.get.assert_called_with("api/v2/pages", params={
+            "space-id": "1", "title": "Example", "status": "current", "body-format": "storage",
+        })
+        client._mock_api.get_page_by_title.assert_not_called()
+
+    def test_missing_space_returns_none(self, client):
+        client._mock_api.get.return_value = {"results": []}
+        assert client.get_page("MISSING", "Example") is None
+
+    def test_attachment_listing_uses_cursor_and_normalizes_fields(self, client):
+        client._mock_api.get.side_effect = [
+            {"results": [{"id": "1", "title": "one.png", "mediaType": "image/png", "fileSize": 12,
+                          "downloadLink": "/wiki/download/attachments/42/one.png"}],
+             "_links": {"next": "/wiki/api/v2/pages/42/attachments?cursor=a%2Bb"}},
+            {"results": [{"id": "2", "title": "two.txt", "mediaType": "text/plain",
+                          "_links": {"download": "/download/attachments/42/two.txt"}}]},
+        ]
+        attachments = client.get_attachments("42")
+        assert [a["id"] for a in attachments] == ["1", "2"]
+        assert attachments[0]["metadata"]["mediaType"] == "image/png"
+        assert attachments[0]["extensions"]["fileSize"] == 12
+        assert attachments[0]["_links"]["download"] == "/download/attachments/42/one.png"
+        assert attachments[1]["_links"]["download"] == "/download/attachments/42/two.txt"
+        client._mock_api.get.assert_called_with("api/v2/pages/42/attachments", params={"cursor": "a+b"})
+        client._mock_api.get_attachments_from_content.assert_not_called()
+
+    def test_attachment_cursor_loop_fails_instead_of_truncating(self, client):
+        client._mock_api.get.return_value = {"results": [], "_links": {"next": "?cursor=repeat"}}
+        with pytest.raises(ConfpubError, match="Invalid Confluence pagination cursor"):
+            client.get_attachments("42")
+
+    def test_label_listing_uses_v2(self, client):
+        client._mock_api.get.return_value = {"results": [{"id": "1", "name": "example", "prefix": "global"}]}
+        assert client.get_labels("42") == [{"id": "1", "name": "example", "prefix": "global"}]
+        client._mock_api.get.assert_called_once_with("api/v2/pages/42/labels", params=None)
+
+    def test_page_v2_preserves_auth_error(self, client):
+        client._mock_api.get.side_effect = Exception("403 Forbidden")
+        with pytest.raises(ConfpubError) as exc_info:
+            client.get_page_by_id("42")
+        assert exc_info.value.code == ERR_AUTH_FORBIDDEN
+
+    def test_ancestor_chain_follows_first_ancestor_and_resolves_folder_parent(self, client):
+        chain = [{"id": str(i), "type": "page"} for i in range(250)]
+        chain[-1]["type"] = "folder"
+        client._mock_api.get.side_effect = [
+            {"results": chain},
+            {"results": [{"id": "root", "type": "page"}]},
+            {"id": "249", "title": "Folder"},
+        ]
+        ancestors = client.get_page_ancestors("42")
+        assert len(ancestors) == 251
+        assert ancestors[0]["id"] == "root"
+        assert ancestors[-1]["title"] == "Folder"
+        client._mock_api.get.assert_called_with("api/v2/folders/249", params=None)
+
+    def test_cloud_update_uses_next_current_version_without_moving_page(self, client):
+        client._mock_api.get.return_value = {
+            "id": "42", "status": "current", "title": "Example", "parentId": "folder-1",
+            "version": {"number": 9}, "body": {"storage": {"value": "<p>old</p>"}},
+        }
+        client._mock_api.put.return_value = {"id": "42", "version": {"number": 10}}
+        result = client.update_page("42", "Example", "<p>new</p>", version_comment="Updated")
+        assert result["version"]["number"] == 10
+        client._mock_api.put.assert_called_once_with("api/v2/pages/42", data={
+            "id": "42", "status": "current", "title": "Example",
+            "body": {"representation": "storage", "value": "<p>new</p>"},
+            "version": {"number": 10, "message": "Updated"},
+        })
+        client._mock_api.update_page.assert_not_called()
+
+    def test_cloud_update_missing_current_version_does_not_write(self, client):
+        client._mock_api.get.return_value = {"id": "42", "status": "current"}
+        with pytest.raises(ConfpubError, match="Cannot determine current page version"):
+            client.update_page("42", "Example", "<p>new</p>")
+        client._mock_api.put.assert_not_called()
+
+    def test_cloud_update_identical_body_and_title_is_noop(self, client):
+        client._mock_api.get.return_value = {
+            "id": "42", "status": "current", "title": "Example",
+            "version": {"number": 9}, "body": {"storage": {"value": "<p>same</p>"}},
+        }
+        assert client.update_page("42", "Example", "<p>same</p>")["version"]["number"] == 9
+        client._mock_api.put.assert_not_called()
+
+    def test_cloud_fingerprint_uses_v2_storage(self, client):
+        from confpub.converter import fingerprint_content
+        client._mock_api.get.return_value = {"body": {"storage": {"value": "<p>hello</p>"}}}
+        assert client.fingerprint_page("42") == fingerprint_content("<p>hello</p>")
+        client._mock_api.get.assert_called_once_with("api/v2/pages/42", params={"body-format": "storage"})
