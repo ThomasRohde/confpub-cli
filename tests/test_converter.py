@@ -190,6 +190,22 @@ class TestHTMLEscaping:
         assert "&amp;" in result
 
 
+class TestRawHTML:
+    def test_void_elements_in_table_cell(self):
+        result = convert_markdown('| A |\n|---|\n| first<br>second<img src="x.png"> |')
+        assert '<td>first<br />second<img src="x.png" /></td>' in result
+
+    def test_void_elements_in_html_block(self):
+        result = convert_markdown('<div>\n<img alt="x > y" src="x.png">\n<!-- <br> -->\n<hr />\n<br>\n</div>')
+        assert result == '<div>\n<img alt="x > y" src="x.png" />\n<!-- <br> -->\n<hr />\n<br />\n</div>'
+
+    def test_literal_html_is_unchanged(self):
+        result = convert_markdown('Example `<br>`\n\n```html\n<hr>\n```\n\n::: html\n<img src="x.png">\n:::')
+        assert '<code>&lt;br&gt;</code>' in result
+        assert '<![CDATA[<hr>\n]]>' in result
+        assert '<![CDATA[<img src="x.png">]]>' in result
+
+
 class TestFingerprint:
     def test_fingerprint_deterministic(self):
         content = "<p>hello</p>"

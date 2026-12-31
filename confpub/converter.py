@@ -12,6 +12,7 @@ import hashlib
 import re
 import uuid
 from html import escape
+from html.parser import HTMLParser
 from typing import Any
 from urllib.parse import unquote
 
@@ -95,6 +96,29 @@ def detect_unconverted_page_title_links(md_text: str) -> list[str]:
             f"{key}. Wrap the title as [text](<Page Title>) or use an absolute Confluence URL."
         )
     return warnings
+
+
+_HTML_VOID_ELEMENTS = frozenset("area base br col embed hr img input link meta param source track wbr".split())
+
+
+def _close_void_elements(content: str) -> str:
+    offsets = [0] + [match.end() for match in re.finditer("\n", content)]
+    insertions: list[int] = []
+
+    class VoidElementParser(HTMLParser):
+        def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+            if tag in _HTML_VOID_ELEMENTS:
+                line, column = self.getpos()
+                raw = self.get_starttag_text()
+                if not raw.endswith("/>"):
+                    insertions.append(offsets[line - 1] + column + len(raw) - 1)
+
+    parser = VoidElementParser(convert_charrefs=False)
+    parser.feed(content)
+    parser.close()
+    for pos in reversed(insertions):
+        content = content[:pos] + " /" + content[pos:]
+    return content
 
 
 class ConfluenceRenderer:
@@ -491,7 +515,7 @@ class ConfluenceRenderer:
     # ------------------------------------------------------------------
 
     def _render_html_block(self, tokens: list[Token], idx: int, _o: Any, _e: Any) -> int:
-        self._output.append(tokens[idx].content)
+        self._output.append(_close_void_elements(tokens[idx].content))
         return idx + 1
 
     def _render_html_macro(self, tokens: list[Token], idx: int, _o: Any, _e: Any) -> int:
@@ -572,7 +596,7 @@ class ConfluenceRenderer:
         # Suppress task-list checkboxes (already handled by _render_list_item_open)
         if "task-list-item-checkbox" in (token.content or ""):
             return
-        self._output.append(token.content)
+        self._output.append(_close_void_elements(token.content))
 
     # ------------------------------------------------------------------
     # Dollar math (inline and block)
